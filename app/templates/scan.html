@@ -77,12 +77,12 @@ ORDER.forEach(s => $("sev").insertAdjacentHTML("beforeend", `<option>${s}</optio
 document.querySelectorAll(".stat[data-sev]").forEach(e => e.onclick = () => { $("sev").value = e.dataset.sev; render(); $("tb").scrollIntoView({behavior:"smooth"}); });
 function render(){
   const q=$("q").value.toLowerCase(), sev=$("sev").value, st=$("state").value, hi=$("hi").checked;
-  const rows = D.filter(r => (!sev||r.sev===sev) && (!st||r.state===st) && (!hi||r.sev==="High"||r.sev==="Critical") && (!q||(r.pkg+" "+r.id).toLowerCase().includes(q)));
+  const rows = D.filter(r => (!sev||r.sev===sev) && (!st||r.state===st) && (!hi||r.sev==="High"||r.sev==="Critical") && (!q||(r.pkg+" "+r.id+" "+(r.cve||"")).toLowerCase().includes(q)));
   rows.sort((a,b)=>{let x=a[sortK],y=b[sortK]; if(sortK==="sev"){x=ORDER.indexOf(x);y=ORDER.indexOf(y)} return (x>y?1:x<y?-1:0)*(asc?1:-1)});
   $("count").textContent = rows.length + " results";
   $("tb").innerHTML = rows.map(r => {const u=safeUrl(r.url); return `<tr>
     <td><span class="pill p-${esc(r.sev)}">${esc(r.sev)}</span></td>
-    <td>${u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(r.id)}</a>`:esc(r.id)}</td>
+    <td>${u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(r.id)}</a>`:esc(r.id)}${r.cve?`<div class="muted small">${esc(r.cve)}</div>`:""}</td>
     <td>${esc(r.pkg)}</td><td>${esc(r.ver)}</td><td class="${r.fix?'fixed':''}">${esc(r.fix||"-")}</td>
     <td>${esc(r.state||"-")}</td><td>${esc(r.type)}</td><td>${r.epss}</td><td>${r.risk}</td></tr>`}).join("");
 }

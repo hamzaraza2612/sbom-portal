@@ -118,6 +118,17 @@ def run_grype(sbom: Path, out: Path):
 
 
 # ---------------- parse ----------------
+def _cve_aliases(v, m):
+    """CVE ids related to a GHSA (or other) advisory, if Grype knows them."""
+    own = v.get("id", "")
+    ids = []
+    for r in (m.get("relatedVulnerabilities") or []):
+        rid = str(r.get("id", ""))
+        if rid.startswith("CVE-") and rid != own and rid not in ids:
+            ids.append(rid)
+    return ids[:3]
+
+
 def parse_grype(path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
     rows = []
@@ -134,7 +145,8 @@ def parse_grype(path: Path):
             "state": fix.get("state", ""),
             "fix": ", ".join(fix.get("versions") or []),
             "epss": round((epss.get("epss") or 0) * 100, 2),
-            "risk": v.get("risk") or 0,
+            "risk": round(float(v.get("risk") or 0), 2),
+            "cve": ", ".join(_cve_aliases(v, m)),
             "url": v.get("dataSource", ""),
             "desc": (v.get("description") or "")[:400],
         })
