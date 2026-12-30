@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block body %}
+<h1>Users</h1><div class="sub">Create developer accounts here.</div>
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<div class="card">
+  <form method="post" action="/admin/users" class="row">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <div><label>Username</label><input type="text" name="username" required pattern="[A-Za-z0-9._-]{3,40}"></div>
+    <div><label>Password (min. 10 characters)</label><input type="password" name="password" required minlength="10" autocomplete="new-password"></div>
+    <div><label>&nbsp;</label><label style="font-weight:400"><input type="checkbox" name="is_admin" value="1"> Admin</label></div>
+    <div><label>&nbsp;</label><button class="btn">Create user</button></div>
+  </form>
+</div>
+<div class="wrap"><table>
+  <tr><th>Username</th><th>Role</th><th>Created</th><th></th></tr>
+  {% for x in users %}
+  <tr><td>{{ x.username }}</td><td>{{ 'Admin' if x.is_admin else 'Developer' }}</td><td>{{ x.created_at }}</td>
+  <td>{% if x.id != user.id %}
+    <form method="post" action="/admin/users/{{ x.id }}/delete" onsubmit="return confirm('This deletes the user and all of their scans. Continue?')">
+      <input type="hidden" name="token" value="{{ csrf }}"><button class="btn del">Delete</button></form>{% endif %}</td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

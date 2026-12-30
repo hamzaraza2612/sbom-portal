@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}SBOM Portal{% endblock %}</title>
+{% if standalone %}<style>{{ css|safe }}</style>{% else %}<link rel="stylesheet" href="/static/style.css">{% endif %}
+{% block head %}{% endblock %}
+</head><body>
+{% if user and not standalone %}
+<nav>
+  <span class="brand">SBOM Portal</span>
+  <a href="/scans" class="{{ 'on' if request.url.path.startswith('/scans') }}">Scans</a>
+  {% if user.is_admin %}<a href="/admin/users" class="{{ 'on' if request.url.path.startswith('/admin') }}">Users</a>{% endif %}
+  <span class="sp"></span>
+  <a href="/account">{{ user.username }}</a>
+  <form method="post" action="/logout"><input type="hidden" name="token" value="{{ csrf }}"><button>Logout</button></form>
+</nav>
+{% endif %}
+<main>{% block body %}{% endblock %}</main>
+</body></html>

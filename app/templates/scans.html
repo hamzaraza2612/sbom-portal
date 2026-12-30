@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Scans{% endblock %}
+{% block body %}
+<h1>Vulnerability scan</h1>
+<div class="sub">Upload code or an image. The portal generates an SPDX SBOM and checks it for vulnerabilities. Your code is never executed, only read.</div>
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<div class="card">
+  <form method="post" action="/upload" enctype="multipart/form-data" id="uf">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <div class="row">
+      <div><label>Project name</label><input type="text" name="name" placeholder="e.g. CMSPortal" maxlength="80"></div>
+      <div><label>What are you uploading?</label>
+        <select name="kind" id="kind">{% for k, v in kinds.items() if k != 'git' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div><label>File</label><input type="file" name="file" required></div>
+    </div>
+    <div class="hint" id="khint"></div>
+    <p><button class="btn" id="ub">Upload and scan</button> <span class="muted" id="us"></span></p>
+  </form>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">Scan a Git repository</h2>
+  {% if git_enabled %}
+  <form method="post" action="/scan-git">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <div class="row">
+      <div style="flex:2"><label>Repository URL</label><input type="text" name="repo_url" required placeholder="https://{{ git_hosts[0] }}/group/project.git"></div>
+      <div><label>Branch (optional)</label><input type="text" name="branch" placeholder="default branch" maxlength="100"></div>
+      <div><label>Project name (optional)</label><input type="text" name="name" maxlength="80"></div>
+    </div>
+    <div class="hint">Allowed hosts: {{ git_hosts|join(', ') }}. The portal clones the repository read-only and scans it. Your code is never executed.</div>
+    <p><button class="btn">Scan repository</button></p>
+  </form>
+  {% else %}
+  <div class="muted">Git integration is not configured. Ask an admin to set <code>GIT_ALLOWED_HOSTS</code> and <code>GITLAB_TOKEN</code>.</div>
+  {% endif %}
+</div>
+<script>
+const H={source:"A zip of the project folder. For best results include lock files (requirements.txt, packages.lock.json, package-lock.json, *.deps.json). A .csproj alone does not reveal all NuGet packages.",
+publish:"A zip of the .NET publish folder. The *.deps.json file must be present, otherwise no packages are found.",
+image:"A .tar file created with: docker save <image> -o app.tar. OS packages are scanned too."};
+const k=document.getElementById("kind"),h=document.getElementById("khint");
+function u(){h.textContent=H[k.value]}k.onchange=u;u();
+document.getElementById("uf").onsubmit=()=>{document.getElementById("ub").disabled=true;document.getElementById("us").textContent="Uploading, please wait..."};
+</script>
+
+<h2>{{ 'All scans' if user.is_admin else 'My scans' }}</h2>
+{% if not scans %}<div class="card muted">No scans yet.</div>{% else %}
+<div class="wrap"><table>
+  <tr><th>Name</th>{% if user.is_admin %}<th>User</th>{% endif %}<th>Type</th><th>Status</th><th>Packages</th>
+  <th>Critical</th><th>High</th><th>Medium</th><th>Fixable</th><th>Time (UTC)</th><th></th></tr>
+  {% for s in scans %}
+  <tr><td><a href="/scans/{{ s.id }}">{{ s.name }}</a><div class="muted small">{{ s.filename }}</div></td>
+  {% if user.is_admin %}<td>{{ s.username }}</td>{% endif %}
+  <td>{{ kinds[s.kind] }}</td><td class="st-{{ s.status }}">{{ s.status }}</td>
+  {% if s.status == 'done' %}<td>{{ s.pkg_count }}</td><td>{{ s.critical }}</td><td>{{ s.high }}</td><td>{{ s.medium }}</td><td class="fixed">{{ s.fixable }}</td>
+  {% else %}<td colspan="5" class="muted">-</td>{% endif %}
+  <td>{{ s.created_at }}</td>
+  <td><form method="post" action="/scans/{{ s.id }}/delete" onsubmit="return confirm('Delete this scan?')">
+    <input type="hidden" name="token" value="{{ csrf }}"><button class="btn del">Delete</button></form></td></tr>
+  {% endfor %}
+</table></div>{% endif %}
+{% endblock %}

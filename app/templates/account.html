@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>My account</h1><div class="sub">{{ user.username }}{% if user.is_admin %} (admin){% endif %}</div>
+<div class="card" style="max-width:440px">
+  {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+  <form method="post" action="/account">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <label>Current password</label><input type="password" name="old" required autocomplete="current-password">
+    <label>New password (at least 10 characters)</label><input type="password" name="new" required minlength="10" autocomplete="new-password">
+    <p><button class="btn">Change password</button></p>
+  </form>
+</div>
+{% endblock %}

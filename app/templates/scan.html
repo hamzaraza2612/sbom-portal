@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ scan.name }} - Report{% endblock %}
+{% block head %}{% if scan.status in ('queued','running') and not standalone %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block body %}
+{% if not standalone %}<p><a href="/scans">&larr; All scans</a></p>{% endif %}
+<h1>{{ scan.name }}</h1>
+<div class="sub">{{ kinds[scan.kind] }} &middot; {{ scan.filename }} &middot; {{ scan.created_at }} UTC{% if scan.kind == 'git' %} &middot; {{ scan.repo_url }} ({{ scan.branch or 'default branch' }}{% if scan.commit_sha %} @ {{ scan.commit_sha[:8] }}{% endif %}){% endif %}{% if scan.username %} &middot; {{ scan.username }}{% endif %}</div>
+
+{% if scan.status in ('queued','running') %}
+  <div class="card">Scan in progress ({{ scan.status }}). This page refreshes automatically. Large images can take a few minutes.</div>
+{% elif scan.status == 'failed' %}
+  <div class="err"><b>Scan failed.</b>
+{{ scan.error }}</div>
+  <p class="muted">Please upload again. If the problem persists, send the error text to your admin.</p>
+{% else %}
+
+<div class="grid">
+  <div class="stat Total"><b>{{ scan.total }}</b>Total findings</div>
+  <div class="stat Critical" data-sev="Critical"><b>{{ scan.critical }}</b>Critical</div>
+  <div class="stat High" data-sev="High"><b>{{ scan.high }}</b>High</div>
+  <div class="stat Medium" data-sev="Medium"><b>{{ scan.medium }}</b>Medium</div>
+  <div class="stat Low" data-sev="Low"><b>{{ scan.low }}</b>Low</div>
+  <div class="stat Fix"><b>{{ scan.fixable }}</b>Fix available</div>
+  <div class="stat"><b>{{ scan.pkg_count }}</b>Packages in SBOM</div>
+</div>
+
+{% if not standalone %}
+<div class="actions">
+  <a class="btn" href="/scans/{{ scan.id }}/report.html">Download report (HTML)</a>
+  <a class="btn sec" href="/scans/{{ scan.id }}/sbom.json">SBOM (SPDX JSON)</a>
+  <a class="btn sec" href="/scans/{{ scan.id }}/vulns.json">Raw Grype JSON</a>
+</div>
+{% endif %}
+
+{% if scan.pkg_count == 0 %}
+<div class="err">No packages were found in the SBOM. The upload probably has no dependency files. Include a lock file (requirements.txt, packages.lock.json, package-lock.json) in the source zip, or <code>*.deps.json</code> in the publish folder.</div>
+{% endif %}
+
+<h2>Fix these first ({{ fixes|length }} packages with a fix available)</h2>
+{% if not fixes %}<div class="card muted">No findings have a fixed version available.</div>{% else %}
+<div class="wrap"><table>
+  <tr><th>Top severity</th><th>Package</th><th>Installed</th><th>Upgrade to</th><th>Findings</th><th>How to fix</th></tr>
+  {% for f in fixes %}
+  <tr><td><span class="pill p-{{ f.top }}">{{ f.top }}</span></td>
+  <td><b>{{ f.pkg }}</b><div class="muted small">{{ f.type }}</div></td><td>{{ f.ver }}</td>
+  <td class="fixed">{{ f.fixes|join(', ') }}</td>
+  <td>{{ f.count }}<div class="muted small">{{ f.ids|join(', ') }}{% if f.count > 6 %}, ...{% endif %}</div></td>
+  <td class="small">{{ f.hint }}</td></tr>
+  {% endfor %}
+</table></div>{% endif %}
+
+<h2>All findings</h2>
+<div class="bar">
+  <input type="text" id="q" placeholder="Search package or CVE..." size="28">
+  <select id="sev"><option value="">All severities</option></select>
+  <select id="state"><option value="">Fix state (all)</option><option value="fixed">fixed</option><option value="not-fixed">not-fixed</option><option value="wont-fix">wont-fix</option><option value="unknown">unknown</option></select>
+  <label style="margin:0;font-weight:400"><input type="checkbox" id="hi"> High/Critical only</label>
+  <span id="count" class="muted"></span>
+</div>
+<div class="wrap"><table>
+  <thead><tr>
+    <th class="s" data-k="sev">Severity</th><th class="s" data-k="id">Vulnerability</th><th class="s" data-k="pkg">Package</th>
+    <th class="s" data-k="ver">Installed</th><th class="s" data-k="fix">Fixed in</th><th class="s" data-k="state">State</th>
+    <th class="s" data-k="type">Type</th><th class="s" data-k="epss">EPSS %</th><th class="s" data-k="risk">Risk</th></tr></thead>
+  <tbody id="tb"></tbody>
+</table></div>
+<p class="hint">EPSS = estimated probability that the vulnerability gets exploited. Risk = Grype's combined score. "not-fixed / wont-fix" means upstream has not released a patch yet, so upgrading cannot resolve these.</p>
+
+<script>
+const D = {{ rows|tojson }};
+const ORDER = ["Critical","High","Medium","Low","Negligible","Unknown"];
+let sortK="risk", asc=false;
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = u => /^https?:\/\//.test(u) ? u : "";
+ORDER.forEach(s => $("sev").insertAdjacentHTML("beforeend", `<option>${s}</option>`));
+document.querySelectorAll(".stat[data-sev]").forEach(e => e.onclick = () => { $("sev").value = e.dataset.sev; render(); $("tb").scrollIntoView({behavior:"smooth"}); });
+function render(){
+  const q=$("q").value.toLowerCase(), sev=$("sev").value, st=$("state").value, hi=$("hi").checked;
+  const rows = D.filter(r => (!sev||r.sev===sev) && (!st||r.state===st) && (!hi||r.sev==="High"||r.sev==="Critical") && (!q||(r.pkg+" "+r.id).toLowerCase().includes(q)));
+  rows.sort((a,b)=>{let x=a[sortK],y=b[sortK]; if(sortK==="sev"){x=ORDER.indexOf(x);y=ORDER.indexOf(y)} return (x>y?1:x<y?-1:0)*(asc?1:-1)});
+  $("count").textContent = rows.length + " results";
+  $("tb").innerHTML = rows.map(r => {const u=safeUrl(r.url); return `<tr>
+    <td><span class="pill p-${esc(r.sev)}">${esc(r.sev)}</span></td>
+    <td>${u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(r.id)}</a>`:esc(r.id)}</td>
+    <td>${esc(r.pkg)}</td><td>${esc(r.ver)}</td><td class="${r.fix?'fixed':''}">${esc(r.fix||"-")}</td>
+    <td>${esc(r.state||"-")}</td><td>${esc(r.type)}</td><td>${r.epss}</td><td>${r.risk}</td></tr>`}).join("");
+}
+document.querySelectorAll("th.s").forEach(th => th.onclick = () => {const k=th.dataset.k; asc=(sortK===k)?!asc:(k==="sev"||k==="id"||k==="pkg"); sortK=k; render()});
+["q","sev","state","hi"].forEach(i => $(i).oninput = render);
+render();
+</script>
+{% endif %}
+{% endblock %}
