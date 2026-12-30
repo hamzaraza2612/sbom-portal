@@ -38,6 +38,14 @@ GitLab can also trigger a scan automatically on every push.
      (Admin > Settings > Network > Outbound requests).
 4. `docker compose up -d --build`
 
+### Repos with several applications (one folder per app)
+
+- **Manual scan:** enter the repo URL, the **branch**, and the **App folder** (for example `CMSPortal`). Only that folder is
+  downloaded and scanned. Leave the folder empty to scan the whole branch.
+- **Auto scan on push:** the webhook looks at the files changed in the push and scans each top-level folder that changed
+  (one scan per application). Pushes that only touch files in the repo root are skipped. To limit it to certain apps,
+  set `WEBHOOK_APP_FOLDERS=CMSPortal,PFIP`. Set `WEBHOOK_BRANCHES` to choose which branches are scanned.
+
 By default only a project's default branch is scanned on push (change with `WEBHOOK_BRANCHES`). A commit that was already
 scanned is skipped. Webhook scans belong to `WEBHOOK_USER` and are visible to admins.
 

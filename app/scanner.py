@@ -196,12 +196,14 @@ def run_scan(sid: str):
 
         if s["kind"] == "git":
             root = sd / "src"
+            subf = s["subfolder"] or ""
             try:
-                sha = gitutil.clone(s["repo_url"], s["branch"] or "", root)
+                sha = gitutil.clone(s["repo_url"], s["branch"] or "", root, subf)
+                scan_root = gitutil.resolve_subfolder(root, subf) if subf else root
             except gitutil.GitError as e:
                 raise ScanError(str(e))
             db.update_scan(sid, commit_sha=sha)
-            run_syft(f"dir:{root}", sbom, s["name"])
+            run_syft(f"dir:{scan_root}", sbom, s["name"])
             shutil.rmtree(sd / "src", ignore_errors=True)
         elif s["kind"] == "image":
             if not tarfile.is_tarfile(upload):

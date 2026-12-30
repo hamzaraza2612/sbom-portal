@@ -4,7 +4,7 @@
 {% block body %}
 {% if not standalone %}<p><a href="/scans">&larr; All scans</a></p>{% endif %}
 <h1>{{ scan.name }}</h1>
-<div class="sub">{{ kinds[scan.kind] }} &middot; {{ scan.filename }} &middot; {{ scan.created_at }} UTC{% if scan.kind == 'git' %} &middot; {{ scan.repo_url }} ({{ scan.branch or 'default branch' }}{% if scan.commit_sha %} @ {{ scan.commit_sha[:8] }}{% endif %}){% endif %}{% if scan.username %} &middot; {{ scan.username }}{% endif %}</div>
+<div class="sub">{{ kinds[scan.kind] }} &middot; {{ scan.filename }} &middot; {{ scan.created_at }} UTC{% if scan.kind == 'git' %} &middot; {{ scan.repo_url }} ({{ scan.branch or 'default branch' }}{% if scan.commit_sha %} @ {{ scan.commit_sha[:8] }}{% endif %}){% if scan.subfolder %} &middot; folder: <b>{{ scan.subfolder }}</b>{% endif %}{% endif %}{% if scan.username %} &middot; {{ scan.username }}{% endif %}</div>
 
 {% if scan.status in ('queued','running') %}
   <div class="card">Scan in progress ({{ scan.status }}). This page refreshes automatically. Large images can take a few minutes.</div>

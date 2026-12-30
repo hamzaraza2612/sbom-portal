@@ -17,6 +17,7 @@ CLONE_TIMEOUT = int(os.environ.get("GIT_TIMEOUT_SEC", "600"))
 MAX_REPO_BYTES = int(os.environ.get("MAX_EXTRACT_MB", "4096")) * 1024 * 1024
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,300}$")
+SUB_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._ -]{0,99}(/[A-Za-z0-9_][A-Za-z0-9._ -]{0,99}){0,4}$")
 
 
 class GitError(Exception):
@@ -58,6 +59,21 @@ def validate(url: str, branch: str = ""):
     return f"{parts.scheme}://{host}{path}", branch
 
 
+def validate_subfolder(sub: str) -> str:
+    sub = (sub or "").strip().strip("/")
+    if sub and (not SUB_RE.match(sub) or ".." in sub.split("/")):
+        raise GitError("The app folder name is invalid. Use a folder path like CMSPortal or apps/CMSPortal.")
+    return sub
+
+
+def resolve_subfolder(dest: Path, sub: str) -> Path:
+    root = dest.resolve()
+    target = (dest / sub).resolve()
+    if root not in target.parents or not target.is_dir():
+        raise GitError(f"The folder '{sub}' was not found in this branch.")
+    return target
+
+
 def repo_label(url: str) -> str:
     return urlsplit(url).path.strip("/").removesuffix(".git")
 
@@ -88,36 +104,55 @@ def _clean(text: str) -> str:
     return text.strip()[-800:]
 
 
-def clone(url: str, branch: str, dest: Path) -> str:
-    """Shallow-clones into dest, removes .git, returns the commit SHA."""
-    cmd = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
-           "clone", "--depth", "1", "--single-branch", "--no-tags"]
-    if branch:
-        cmd += ["--branch", branch]
-    cmd += ["--", url, str(dest)]
+def _fail(p) -> GitError:
+    err = "\n".join(l for l in _clean(p.stderr).splitlines() if not l.startswith("Cloning into"))
+    low = err.lower()
+    if "remote branch" in low:
+        hint = " The branch does not exist."
+    elif "authentication failed" in low or "403" in low or "401" in low or "could not read username" in low:
+        hint = " Access was denied: check GITLAB_TOKEN (it needs read_repository access to this project)."
+    elif "not found" in low or "does not exist" in low:
+        hint = " The repository was not found (check the URL and that the token can see it)."
+    elif "ssl" in low or "certificate" in low:
+        hint = " TLS problem: if GitLab uses an internal CA, set GIT_SSL_CAINFO to its certificate file."
+    else:
+        hint = ""
+    return GitError(f"git clone failed.{hint}\n{err}")
+
+
+def clone(url: str, branch: str, dest: Path, subfolder: str = "") -> str:
+    """Shallow-clones into dest, removes .git, returns the commit SHA.
+
+    With a subfolder, only that folder is downloaded (sparse checkout) when the server supports it,
+    otherwise it falls back to a normal shallow clone.
+    """
+    env = _env()
+    base = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false"]
+    opts = ["clone", "--depth", "1", "--single-branch", "--no-tags"] + (["--branch", branch] if branch else [])
+
+    def run(cmd):
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=CLONE_TIMEOUT, env=env)
+
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=CLONE_TIMEOUT, env=_env())
+        sparse_ok = False
+        if subfolder:
+            p = run(base + opts + ["--filter=blob:none", "--sparse", "--", url, str(dest)])
+            if p.returncode == 0:
+                q = run(base + ["-C", str(dest), "sparse-checkout", "set", "--cone", subfolder])
+                sparse_ok = q.returncode == 0
+            if not sparse_ok:
+                shutil.rmtree(dest, ignore_errors=True)
+        if not sparse_ok:
+            p = run(base + opts + ["--", url, str(dest)])
+            if p.returncode != 0:
+                raise _fail(p)
     except subprocess.TimeoutExpired:
         raise GitError("Cloning the repository timed out.")
     except FileNotFoundError:
         raise GitError("git is not installed on the server.")
-    if p.returncode != 0:
-        err = "\n".join(l for l in _clean(p.stderr).splitlines() if not l.startswith("Cloning into"))
-        low = err.lower()
-        if "remote branch" in low:
-            hint = " The branch does not exist."
-        elif "authentication failed" in low or "403" in low or "401" in low or "could not read username" in low:
-            hint = " Access was denied: check GITLAB_TOKEN (it needs read_repository access to this project)."
-        elif "not found" in low or "does not exist" in low:
-            hint = " The repository was not found (check the URL and that the token can see it)."
-        elif "ssl" in low or "certificate" in low:
-            hint = " TLS problem: if GitLab uses an internal CA, set GIT_SSL_CAINFO to its certificate file."
-        else:
-            hint = ""
-        raise GitError(f"git clone failed.{hint}\n{err}")
 
     sha = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"], capture_output=True, text=True,
-                         env=_env()).stdout.strip()
+                         env=env).stdout.strip()
     shutil.rmtree(dest / ".git", ignore_errors=True)
 
     total = 0

@@ -224,7 +224,7 @@ async def upload(request: Request, name: str = Form(""), kind: str = Form(...),
 
 @app.post("/scan-git")
 def scan_git(request: Request, name: str = Form(""), repo_url: str = Form(...), branch: str = Form(""),
-             token: str = Form("")):
+             subfolder: str = Form(""), token: str = Form("")):
     u = me(request)
     if not u:
         return deny(request)
@@ -232,15 +232,31 @@ def scan_git(request: Request, name: str = Form(""), repo_url: str = Form(...), 
         return RedirectResponse("/scans?msg=Session+expired.+Please+try+again", 303)
     try:
         url, br = gitutil.validate(repo_url, branch)
+        sub = gitutil.validate_subfolder(subfolder)
     except gitutil.GitError as e:
         return RedirectResponse("/scans?msg=" + quote_plus(str(e)), 303)
     label = gitutil.repo_label(url)
     sid = uuid.uuid4().hex
     scanner.scan_dir(sid).mkdir(parents=True, exist_ok=True)
-    db.add_scan(sid, u["id"], clean_name(name) if name.strip() else clean_name(label.replace("/", "-")),
-                "git", label[:120], repo_url=url, branch=br)
+    default_name = clean_name((label + " " + sub).replace("/", "-"))
+    db.add_scan(sid, u["id"], clean_name(name) if name.strip() else default_name,
+                "git", (label + (" / " + sub if sub else ""))[:160], repo_url=url, branch=br, subfolder=sub)
     pool.submit(scanner.run_scan, sid)
     return RedirectResponse(f"/scans/{sid}", 303)
+
+
+def _changed_app_folders(payload) -> list:
+    """Top-level folders (= applications) that have added/modified files in this push."""
+    allow = {x.strip() for x in os.environ.get("WEBHOOK_APP_FOLDERS", "").split(",") if x.strip()}
+    found = set()
+    for c in payload.get("commits") or []:
+        for key in ("added", "modified"):
+            for path in c.get(key) or []:
+                if "/" in path:
+                    top = path.split("/", 1)[0]
+                    if (not allow or top in allow) and gitutil.SUB_RE.match(top):
+                        found.add(top)
+    return sorted(found)
 
 
 @app.post("/hooks/gitlab")
@@ -271,18 +287,25 @@ async def gitlab_webhook(request: Request):
         url, br = gitutil.validate(proj.get("git_http_url") or "", branch)
     except gitutil.GitError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    if db.find_git_scan(url, br, sha):
-        return {"skipped": "this commit was already scanned"}
+    folders = _changed_app_folders(p)
+    if not folders:
+        return {"skipped": "no application folder changed in this push"}
     owner = db.get_user_by_name(os.environ.get("WEBHOOK_USER") or os.environ.get("ADMIN_USER", "admin"))
     if not owner:
         return JSONResponse({"error": "WEBHOOK_USER does not exist"}, status_code=500)
     label = gitutil.repo_label(url)
-    sid = uuid.uuid4().hex
-    scanner.scan_dir(sid).mkdir(parents=True, exist_ok=True)
-    db.add_scan(sid, owner["id"], clean_name(f"{label} {br}".replace("/", "-")), "git", label[:120],
-                repo_url=url, branch=br, commit_sha=sha)
-    pool.submit(scanner.run_scan, sid)
-    return {"scan_id": sid}
+    created, already = [], []
+    for f in folders:
+        if db.find_git_scan(url, br, sha, f):
+            already.append(f)
+            continue
+        sid = uuid.uuid4().hex
+        scanner.scan_dir(sid).mkdir(parents=True, exist_ok=True)
+        db.add_scan(sid, owner["id"], clean_name(f"{label} {br} {f}".replace("/", "-")), "git",
+                    f"{label} / {f}"[:160], repo_url=url, branch=br, commit_sha=sha, subfolder=f)
+        pool.submit(scanner.run_scan, sid)
+        created.append({"folder": f, "scan_id": sid})
+    return {"scans": created, "already_scanned": already}
 
 
 def _load(request, sid):

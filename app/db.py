@@ -44,7 +44,7 @@ def init():
     with conn() as c:
         c.executescript(SCHEMA)
         cols = {r[1] for r in c.execute("PRAGMA table_info(scans)")}
-        for col in ("repo_url", "branch", "commit_sha"):
+        for col in ("repo_url", "branch", "commit_sha", "subfolder"):
             if col not in cols:
                 c.execute(f"ALTER TABLE scans ADD COLUMN {col} TEXT")
 
@@ -115,17 +115,18 @@ def count_admins():
 
 
 # ---------- scans ----------
-def add_scan(sid, uid, name, kind, filename, repo_url=None, branch=None, commit_sha=None):
+def add_scan(sid, uid, name, kind, filename, repo_url=None, branch=None, commit_sha=None, subfolder=None):
     with conn() as c:
-        c.execute("INSERT INTO scans(id,user_id,name,kind,filename,status,repo_url,branch,commit_sha) "
-                  "VALUES(?,?,?,?,?,'queued',?,?,?)",
-                  (sid, uid, name, kind, filename, repo_url, branch, commit_sha))
+        c.execute("INSERT INTO scans(id,user_id,name,kind,filename,status,repo_url,branch,commit_sha,subfolder) "
+                  "VALUES(?,?,?,?,?,'queued',?,?,?,?)",
+                  (sid, uid, name, kind, filename, repo_url, branch, commit_sha, subfolder))
 
 
-def find_git_scan(repo_url, branch, commit_sha):
+def find_git_scan(repo_url, branch, commit_sha, subfolder=""):
     with conn() as c:
         return c.execute("SELECT id FROM scans WHERE kind='git' AND repo_url=? AND branch=? AND commit_sha=? "
-                         "AND status IN ('queued','running','done') LIMIT 1", (repo_url, branch, commit_sha)).fetchone()
+                         "AND COALESCE(subfolder,'')=? AND status IN ('queued','running','done') LIMIT 1",
+                         (repo_url, branch, commit_sha, subfolder)).fetchone()
 
 
 def get_scan(sid):

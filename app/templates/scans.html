@@ -25,9 +25,10 @@
     <div class="row">
       <div style="flex:2"><label>Repository URL</label><input type="text" name="repo_url" required placeholder="https://{{ git_hosts[0] }}/group/project.git"></div>
       <div><label>Branch (optional)</label><input type="text" name="branch" placeholder="default branch" maxlength="100"></div>
+      <div><label>App folder (optional)</label><input type="text" name="subfolder" placeholder="e.g. CMSPortal" maxlength="200"></div>
       <div><label>Project name (optional)</label><input type="text" name="name" maxlength="80"></div>
     </div>
-    <div class="hint">Allowed hosts: {{ git_hosts|join(', ') }}. The portal clones the repository read-only and scans it. Your code is never executed.</div>
+    <div class="hint">Allowed hosts: {{ git_hosts|join(', ') }}. Set <b>App folder</b> to scan only one application inside the repo (only that folder is downloaded). Leave it empty to scan the whole branch. The portal clones read-only and never executes your code.</div>
     <p><button class="btn">Scan repository</button></p>
   </form>
   {% else %}
