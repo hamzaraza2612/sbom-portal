@@ -136,9 +136,12 @@ def parse_grype(path: Path):
         v, a = m.get("vulnerability", {}), m.get("artifact", {})
         fix = v.get("fix") or {}
         epss = (v.get("epss") or [{}])[0] or {}
+        # Prefer the CVE id; keep the GHSA id only when the advisory has no CVE
+        cves = _cve_aliases(v, m)
+        vid = cves[0] if cves else v.get("id", "")
         rows.append({
             "sev": v.get("severity") or "Unknown",
-            "id": v.get("id", ""),
+            "id": vid,
             "pkg": a.get("name", ""),
             "ver": a.get("version", ""),
             "type": a.get("type", ""),
@@ -146,8 +149,7 @@ def parse_grype(path: Path):
             "fix": ", ".join(fix.get("versions") or []),
             "epss": round((epss.get("epss") or 0) * 100, 2),
             "risk": round(float(v.get("risk") or 0), 2),
-            "cve": ", ".join(_cve_aliases(v, m)),
-            "url": v.get("dataSource", ""),
+            "url": f"https://nvd.nist.gov/vuln/detail/{vid}" if vid.startswith("CVE-") else v.get("dataSource", ""),
             "desc": (v.get("description") or "")[:400],
         })
     return rows
